@@ -41,6 +41,16 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #edit button{width:52px;height:52px;border-radius:50%;background:var(--cream);font-size:13px;padding:0;box-shadow:0 3px 0 #0b2f38}
 #back{position:absolute;right:12px;top:12px;background:rgba(255,244,224,.85);border-radius:22px;padding:0 18px}
 .view #edit{display:none}
+#shot{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--gold);font-weight:900;font-size:17px;border-radius:28px;min-height:54px;padding:0 26px;box-shadow:0 4px 0 #0b2f38;white-space:nowrap}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:fl .5s}
+@keyframes fl{0%{opacity:.95}100%{opacity:0}}
+#photo{position:absolute;inset:0;background:rgba(4,32,42,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;z-index:5}
+#photo img{min-height:0;max-width:100%;max-height:calc(100% - 120px);border:8px solid #fff;border-bottom-width:26px;border-radius:4px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+#photo p{margin:0;color:#fff;text-align:center;min-height:1.4em}
+#photo div{display:flex;gap:10px}
+#photo button{border-radius:24px;padding:0 24px;min-height:48px;background:var(--cream)}
+#photo #keep{background:var(--gold);font-weight:900}
 </style>
 <main id="stage" aria-label="ツリーをかざる場所">
   <svg id="scene" viewBox="0 0 600 760" preserveAspectRatio="xMidYMax meet">
@@ -57,6 +67,13 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <button data-e="big">大きく</button><button data-e="small">小さく</button><button data-e="turn">回す</button><button data-e="del">はずす</button>
   </div>
   <button id="back" hidden>もどる</button>
+  <button id="shot" hidden>写真を撮る</button>
+  <div id="flash"></div>
+  <div id="photo" role="dialog" aria-label="撮れた写真" hidden>
+    <img id="pic" alt="飾りつけたツリーの写真">
+    <p id="msg" role="status"></p>
+    <div><button id="keep">保存する</button><button id="shut">とじる</button></div>
+  </div>
 </main>
 
 <style>
@@ -232,7 +249,7 @@ function edit(w){const o=S.items[sel];if(!o)return;if(w==='del'){remove(sel);ret
 $('edit').addEventListener('click',e=>{const b=e.target.closest('button');if(b)edit(b.dataset.e)});
 $('items').addEventListener('focusin',e=>{const g=e.target.closest('.it');if(g&&!drag&&sel!==+g.dataset.i){sel=+g.dataset.i;const i=sel;draw();$('items').children[i].focus()}});
 addEventListener('keydown',e=>{
- if(e.key==='Escape'){if($('stage').classList.contains('view'))view(false);brush=null;sel=-1;draw();ui();return}
+ if(e.key==='Escape'){if(!$('photo').hidden){shut();return}if($('stage').classList.contains('view'))view(false);brush=null;sel=-1;draw();ui();return}
  if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo();return}
  const o=S.items[sel],m={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(!o)return;
  const i=sel;
@@ -251,8 +268,44 @@ const next=(a,v)=>a[(a.indexOf(v)+1)%a.length];
 $('color').onclick=()=>{S.color=next(Object.keys(PAL),S.color);drawLights();ui();save()};
 $('blink').onclick=()=>{S.blink=next(['チカチカ','ずっと'],S.blink);ui();save()};
 $('sound').onclick=()=>{S.sound=!S.sound;if(!S.sound)hush();ui();save()};
-function view(v){$('stage').classList.toggle('view',v);$('panel').hidden=v;$('back').hidden=!v;if(v){sel=-1;brush=null;draw();ui();$('back').focus()}}
+function view(v){$('stage').classList.toggle('view',v);$('panel').hidden=v;$('back').hidden=$('shot').hidden=!v;if(!v)shut();if(v){sel=-1;brush=null;draw();ui();$('back').focus()}}
 $('view').onclick=()=>view(true);$('back').onclick=()=>view(false);
+
+/* ---------- 写真 ---------- */
+let shotBlob=null,shotUrl='',dl=null;
+window.claude?.use?.('downloads').then(d=>dl=d).catch(()=>{});   // Claudeの中で開いたときの保存機能
+async function photo(){
+ const st=$('stage').getBoundingClientRect(),m=svg.getScreenCTM(),w=st.width,h=st.height;
+ const k=Math.min(3,Math.max(1.5,1800/Math.max(w,h))),c=svg.cloneNode(true);
+ c.querySelectorAll('.ring').forEach(e=>e.remove());c.removeAttribute('id');
+ c.setAttribute('xmlns','http://www.w3.org/2000/svg');c.setAttribute('width',w*k);c.setAttribute('height',h*k);c.setAttribute('preserveAspectRatio','none');
+ c.setAttribute('viewBox',[(st.left-m.e)/m.a,(st.top-m.f)/m.d,w/m.a,h/m.d].join(' '));
+ const css=document.createElementNS('http://www.w3.org/2000/svg','style');
+ css.textContent=S.lit?'#night{opacity:.62}.bulb{fill:var(--c)}.glow{opacity:.85}':'#night,.glow{opacity:0}.bulb{fill:#58706a}';c.prepend(css);
+ const im=new Image();im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));await im.decode();
+ const o=document.createElement('canvas');o.width=Math.round(w*k);o.height=Math.round(h*k);const g=o.getContext('2d');
+ const sky=g.createLinearGradient(0,0,0,o.height);[[0,'#0e3f4c'],[.58,'#2c7479'],[.88,'#9cc9bd'],[1,'#9cc9bd']].forEach(q=>sky.addColorStop(...q));
+ g.fillStyle=sky;g.fillRect(0,0,o.width,o.height);g.drawImage(im,0,0,o.width,o.height);g.drawImage(cv,0,0,o.width,o.height);
+ return new Promise((ok,ng)=>o.toBlob(x=>x?ok(x):ng(),'image/png'));
+}
+$('shot').onclick=async()=>{
+ $('shot').disabled=true;$('flash').classList.remove('on');void $('flash').offsetWidth;$('flash').classList.add('on');ding();
+ try{shotBlob=await photo();if(shotUrl)URL.revokeObjectURL(shotUrl);shotUrl=URL.createObjectURL(shotBlob);$('pic').src=shotUrl;$('msg').textContent='撮れました！';$('photo').hidden=!$('stage').classList.contains('view')}
+ catch(e){$('pic').removeAttribute('src');shotBlob=null;$('msg').textContent='うまく撮れませんでした。とじて、もう一度ためしてください';$('photo').hidden=false}
+ $('keep').hidden=!shotBlob;$('shot').disabled=false;
+};
+const shut=()=>{$('photo').hidden=true};$('shut').onclick=shut;
+$('keep').onclick=async()=>{
+ const d=new Date(),z=n=>String(n).padStart(2,'0'),fn=`xmas-tree-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+ const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+ const hand='画像を長押し（パソコンは右クリック）して保存してください';
+ try{
+  if(window.claude){if(!dl){$('msg').textContent=hand;return}await dl.save({filename:fn,data:shotBlob});$('msg').textContent='保存しました';return}
+  const f=new File([shotBlob],fn,{type:'image/png'});
+  if(ios&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});$('msg').textContent='';return}
+  const a=document.createElement('a');a.href=shotUrl;a.download=fn;document.body.append(a);a.click();a.remove();$('msg').textContent='ダウンロードに保存しました';
+ }catch(e){$('msg').textContent=e?.name==='AbortError'?'':hand}
+};
 
 /* ---------- 音（ジングルベル 1857年） ---------- */
 let ac,bus;
