@@ -15,6 +15,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;touch-
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#keep[hidden]+#send{display:none!important}
 </style>
 </head>
 <body>
@@ -72,7 +73,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div id="photo" role="dialog" aria-label="撮れた写真" hidden>
     <img id="pic" alt="飾りつけたツリーの写真">
     <p id="msg" role="status"></p>
-    <div><button id="keep">保存する</button><button id="shut">とじる</button></div>
+    <div><button id="keep">保存する</button><button id="send" hidden>共有する</button><button id="shut">とじる</button></div>
   </div>
 </main>
 
@@ -295,6 +296,9 @@ $('shot').onclick=async()=>{
  $('keep').hidden=!shotBlob;$('shot').disabled=false;
 };
 const shut=()=>{$('photo').hidden=true};$('shut').onclick=shut;
+// Androidは共有メニューも出せる（Google フォトやLINEにそのまま送れる）
+if(!window.claude&&/Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[new File(['x'],'a.png',{type:'image/png'})]}))$('send').hidden=false;
+$('send').onclick=async()=>{if(!shotBlob)return;try{await navigator.share({files:[new File([shotBlob],'xmas-tree-'+Date.now()+'.png',{type:'image/png'})]})}catch(e){if(e?.name!=='AbortError')$('msg').textContent='共有できませんでした。「保存する」を使ってください'}};
 $('keep').onclick=async()=>{
  const d=new Date(),z=n=>String(n).padStart(2,'0'),fn=`xmas-tree-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -303,7 +307,7 @@ $('keep').onclick=async()=>{
   if(window.claude){if(!dl){$('msg').textContent=hand;return}await dl.save({filename:fn,data:shotBlob});$('msg').textContent='保存しました';return}
   const f=new File([shotBlob],fn,{type:'image/png'});
   if(ios&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});$('msg').textContent='';return}
-  const a=document.createElement('a');a.href=shotUrl;a.download=fn;document.body.append(a);a.click();a.remove();$('msg').textContent='ダウンロードに保存しました';
+  const a=document.createElement('a');a.href=shotUrl;a.download=fn;document.body.append(a);a.click();a.remove();$('msg').textContent=/Android/.test(navigator.userAgent)?'保存しました。フォトアプリの「Download」フォルダでも見られます':'ダウンロードに保存しました';
  }catch(e){$('msg').textContent=e?.name==='AbortError'?'':hand}
 };
 
