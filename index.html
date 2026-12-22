@@ -268,7 +268,7 @@ $('light').onclick=()=>{S.lit=!S.lit;ui();save();if(S.lit)song();else hush()};
 const next=(a,v)=>a[(a.indexOf(v)+1)%a.length];
 $('color').onclick=()=>{S.color=next(Object.keys(PAL),S.color);drawLights();ui();save()};
 $('blink').onclick=()=>{S.blink=next(['チカチカ','ずっと'],S.blink);ui();save()};
-$('sound').onclick=()=>{S.sound=!S.sound;if(!S.sound)hush();ui();save()};
+$('sound').onclick=()=>{S.sound=!S.sound;if(!S.sound)hush();else{ding();play()}ui();save()};
 function view(v){$('stage').classList.toggle('view',v);$('panel').hidden=v;$('back').hidden=$('shot').hidden=!v;if(!v)shut();if(v){sel=-1;brush=null;draw();ui();$('back').focus()}}
 $('view').onclick=()=>view(true);$('back').onclick=()=>view(false);
 
@@ -312,14 +312,22 @@ $('keep').onclick=async()=>{
 };
 
 /* ---------- 音（ジングルベル 1857年） ---------- */
-let ac,bus;
-function audio(){if(!S.sound)return null;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();return ac}catch(e){return null}}
-function tone(f,t,d,out,v=.16){[[1,v],[2.76,v*.35],[5.4,v*.12]].forEach(([m,g])=>{const o=ac.createOscillator(),a=ac.createGain();o.frequency.value=f*m;a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(g,t+.008);a.gain.exponentialRampToValueAtTime(.0005,t+d/Math.sqrt(m));o.connect(a).connect(out);o.start(t);o.stop(t+d+.05)})}
-function ding(){if(audio())tone([1047,1175,1319,1568][Math.random()*4|0],ac.currentTime,.5,ac.destination,.08)}
-function hush(){if(bus){bus.gain.setTargetAtTime(0,ac.currentTime,.08);bus=null}}
-function song(){if(!audio())return;hush();bus=ac.createGain();bus.connect(ac.destination);
- const N={C:523.25,D:587.33,E:659.25,F:698.46,G:783.99},m='E1E1E2E1E1E2E1G1C1D1E4F1F1F1F1F1E1E1E1G1G1F1D1C4';let t=ac.currentTime+.1;
- for(const [,n,l] of m.matchAll(/([A-G])(\d)/g)){tone(N[n],t,.5+l*.3,bus);t+=l*.29}}
+let ac,out,bus,timer;
+function audio(){if(!S.sound)return null;try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createDynamicsCompressor();out.connect(ac.destination)}if(ac.state!=='running')ac.resume();return ac}catch(e){return null}}
+function tone(f,t,d,to,v=.16){[[1,v],[2.76,v*.35],[5.4,v*.12]].forEach(([m,g])=>{const o=ac.createOscillator(),a=ac.createGain();o.frequency.value=f*m;a.gain.setValueAtTime(.0001,t);a.gain.linearRampToValueAtTime(g,t+.008);a.gain.exponentialRampToValueAtTime(.0005,t+d/Math.sqrt(m));o.connect(a).connect(to);o.start(t);o.stop(t+d+.05)})}
+function ding(){if(audio())tone([1047,1175,1319,1568][Math.random()*4|0],ac.currentTime,.5,out,.1)}
+function hush(){clearTimeout(timer);if(bus){bus.gain.setTargetAtTime(0,ac.currentTime,.08);bus=null}}
+// ライトがついている間、くり返し流れる。数字は長さ（2で1拍）
+const MEL='E2E2E4E2E2E4E2G2C3D1E8F2F2F3F1F2E2E2E1E1E2D2D2E2D4G4E2E2E4E2E2E4E2G2C3D1E8F2F2F3F1F2E2E2E1E1G2G2F2D2C8',BASS='CCCCFCGGCCCCFCGC';
+const NOTE={C:523.25,D:587.33,E:659.25,F:698.46,G:783.99},U=.148;
+function song(){if(!audio())return;hush();bus=ac.createGain();bus.gain.value=1.25;bus.connect(out);round(ac.currentTime+.12,bus)}
+function round(t0,b){let t=t0;for(const [,n,l] of MEL.matchAll(/([A-G])(\d)/g)){tone(NOTE[n],t,.45+l*.16,b,.17);t+=l*U}
+ [...BASS].forEach((n,i)=>{const f=NOTE[n]/4,at=t0+i*8*U;tone(f*2,at,.7,b,.09);tone(f*3,at+4*U,.6,b,.06)});
+ timer=setTimeout(()=>{if(bus===b)round(t,b)},Math.max(0,(t-ac.currentTime-.6)*1000))}
+const play=()=>{if(S.lit&&S.sound&&!bus&&!document.hidden)song()};
+// ライトがついたまま開いたときは、最初にさわった瞬間から流す（ブラウザは、さわる前に音を出せない）
+for(const e of['pointerup','touchend','click','keydown'])addEventListener(e,()=>{audio();play()},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hush();else if(ac)play()});
 
 /* ---------- 雪 ---------- */
 const cv=$('snow'),cx=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)');
